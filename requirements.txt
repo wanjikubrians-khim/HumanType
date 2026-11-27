@@ -1,0 +1,7 @@
+# Optional dependencies for Windows / macOS or advanced format handling
+# Note: On Linux X11, HumanType runs with ZERO external dependencies out of the box.
+
+pynput>=1.7.6
+pyautogui>=0.9.54
+python-docx>=1.1.0
+pypdf>=4.0.0

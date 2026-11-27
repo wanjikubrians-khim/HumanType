@@ -1,0 +1,240 @@
+import sys
+import time
+import os
+
+class BaseKeyboard:
+    def type_char(self, char: str):
+        raise NotImplementedError
+
+    def type_backspace(self):
+        raise NotImplementedError
+
+    def check_failsafe(self) -> bool:
+        return False
+
+
+class X11Keyboard(BaseKeyboard):
+    """Native X11 virtual keyboard using libX11 and libXtst (zero external Python deps)."""
+
+    def __init__(self):
+        import ctypes
+        self.ctypes = ctypes
+        self.x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
+        self.xtst = ctypes.cdll.LoadLibrary("libXtst.so.6")
+
+        # Function signatures
+        self.x11.XOpenDisplay.restype = ctypes.c_void_p
+        self.x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+
+        self.x11.XCloseDisplay.restype = ctypes.c_int
+        self.x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+
+        self.x11.XFlush.restype = ctypes.c_int
+        self.x11.XFlush.argtypes = [ctypes.c_void_p]
+
+        self.x11.XStringToKeysym.restype = ctypes.c_ulong
+        self.x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
+
+        self.x11.XKeysymToKeycode.restype = ctypes.c_ubyte
+        self.x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+
+        self.xtst.XTestFakeKeyEvent.restype = ctypes.c_int
+        self.xtst.XTestFakeKeyEvent.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint,  # keycode
+            ctypes.c_int,   # is_press (True=1, False=0)
+            ctypes.c_ulong  # delay
+        ]
+
+        # Mouse pointer for fail-safe
+        self.x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        self.x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+
+        self.display = self.x11.XOpenDisplay(None)
+        if not self.display:
+            raise RuntimeError("Cannot open X11 Display. Ensure DISPLAY environment variable is set.")
+
+        self.root_window = self.x11.XDefaultRootWindow(self.display)
+        self._init_keymap()
+
+    def _init_keymap(self):
+        """Map common characters to (needs_shift, keycode)"""
+        self.shift_keycode = self._get_keycode(b"Shift_L")
+        self.backspace_keycode = self._get_keycode(b"BackSpace")
+        self.return_keycode = self._get_keycode(b"Return")
+        self.tab_keycode = self._get_keycode(b"Tab")
+        self.space_keycode = self._get_keycode(b"space")
+
+        # Map base ascii to keycodes
+        self.char_map = {}
+
+        # Lowercase letters
+        for c in range(ord('a'), ord('z') + 1):
+            ch = chr(c)
+            kc = self._get_keycode(ch.encode('ascii'))
+            self.char_map[ch] = (False, kc)
+            self.char_map[ch.upper()] = (True, kc)
+
+        # Numbers and shifted symbols
+        num_symbols = {
+            '0': (')', b"0"),
+            '1': ('!', b"1"),
+            '2': ('@', b"2"),
+            '3': ('#', b"3"),
+            '4': ('$', b"4"),
+            '5': ('%', b"5"),
+            '6': ('^', b"6"),
+            '7': ('&', b"7"),
+            '8': ('*', b"8"),
+            '9': ('(', b"9"),
+        }
+        for num, (sym, sym_name) in num_symbols.items():
+            kc = self._get_keycode(sym_name)
+            self.char_map[num] = (False, kc)
+            self.char_map[sym] = (True, kc)
+
+        # Punctuations
+        punct_map = [
+            ('.', '>', b"period"),
+            (',', '<', b"comma"),
+            (';', ':', b"semicolon"),
+            ("'", '"', b"apostrophe"),
+            ('/', '?', b"slash"),
+            ('\\', '|', b"backslash"),
+            ('-', '_', b"minus"),
+            ('=', '+', b"equal"),
+            ('[', '{', b"bracketleft"),
+            (']', '}', b"bracketright"),
+            ('`', '~', b"grave"),
+        ]
+        for unshifted, shifted, name in punct_map:
+            kc = self._get_keycode(name)
+            self.char_map[unshifted] = (False, kc)
+            self.char_map[shifted] = (True, kc)
+
+        self.char_map[' '] = (False, self.space_keycode)
+        self.char_map['\t'] = (False, self.tab_keycode)
+        self.char_map['\n'] = (False, self.return_keycode)
+        self.char_map['\r'] = (False, self.return_keycode)
+
+    def _get_keycode(self, name_bytes: bytes) -> int:
+        sym = self.x11.XStringToKeysym(name_bytes)
+        return self.x11.XKeysymToKeycode(self.display, sym)
+
+    def _key_event(self, keycode: int, is_press: bool):
+        self.xtst.XTestFakeKeyEvent(self.display, keycode, 1 if is_press else 0, 0)
+        self.x11.XFlush(self.display)
+
+    def type_char(self, char: str):
+        # Normalize unicode variants
+        if char in ('\u201c', '\u201d'):
+            char = '"'
+        elif char in ('\u2018', '\u2019'):
+            char = "'"
+        elif char in ('\u2014', '\u2013'):
+            char = '-'
+        elif char == '\u2026':
+            # Ellipsis
+            for _ in range(3):
+                self.type_char('.')
+            return
+        elif char == '\u00a0':
+            char = ' '
+
+        if char not in self.char_map:
+            # Fallback for unrecognized characters: skip or try lowercase
+            if char.lower() in self.char_map:
+                char = char.lower()
+            else:
+                return
+
+        needs_shift, keycode = self.char_map[char]
+        if keycode == 0:
+            return
+
+        if needs_shift:
+            self._key_event(self.shift_keycode, True)
+            time.sleep(0.012)
+
+        self._key_event(keycode, True)
+        time.sleep(0.018)
+        self._key_event(keycode, False)
+
+        if needs_shift:
+            time.sleep(0.012)
+            self._key_event(self.shift_keycode, False)
+
+    def type_backspace(self):
+        self._key_event(self.backspace_keycode, True)
+        time.sleep(0.02)
+        self._key_event(self.backspace_keycode, False)
+
+    def check_failsafe(self) -> bool:
+        """Check if mouse pointer is in top-left corner (0,0) or (<= 5, <= 5) for emergency stop."""
+        c = self.ctypes
+        root_ret = c.c_ulong()
+        child_ret = c.c_ulong()
+        root_x = c.c_int()
+        root_y = c.c_int()
+        win_x = c.c_int()
+        win_y = c.c_int()
+        mask = c.c_uint()
+
+        self.x11.XQueryPointer(
+            self.display, self.root_window,
+            c.byref(root_ret), c.byref(child_ret),
+            c.byref(root_x), c.byref(root_y),
+            c.byref(win_x), c.byref(win_y),
+            c.byref(mask)
+        )
+        return root_x.value <= 5 and root_y.value <= 5
+
+    def close(self):
+        if self.display:
+            self.x11.XCloseDisplay(self.display)
+            self.display = None
+
+
+class FallbackKeyboard(BaseKeyboard):
+    """Fallback keyboard using pynput or pyautogui if available."""
+    def __init__(self):
+        try:
+            from pynput.keyboard import Controller, Key
+            self._controller = Controller()
+            self._key = Key
+            self._type = "pynput"
+        except ImportError:
+            try:
+                import pyautogui
+                self._pyautogui = pyautogui
+                self._type = "pyautogui"
+            except ImportError:
+                raise RuntimeError("No compatible keyboard backend found.")
+
+    def type_char(self, char: str):
+        if self._type == "pynput":
+            if char == '\n':
+                self._controller.tap(self._key.enter)
+            elif char == '\t':
+                self._controller.tap(self._key.tab)
+            else:
+                self._controller.type(char)
+        else:
+            self._pyautogui.write(char)
+
+    def type_backspace(self):
+        if self._type == "pynput":
+            self._controller.tap(self._key.backspace)
+        else:
+            self._pyautogui.press('backspace')
+
+
+def get_keyboard_backend() -> BaseKeyboard:
+    """Return the most appropriate keyboard backend for the current platform."""
+    if os.environ.get("DISPLAY"):
+        try:
+            return X11Keyboard()
+        except Exception as e:
+            print(f"[Keyboard] Native X11 initialization failed: {e}. Falling back...")
+    
+    return FallbackKeyboard()

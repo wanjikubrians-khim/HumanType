@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HumanType — Authentic Keystroke & Document Simulator</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="logo-area">
+        <div class="logo-icon">⌨️</div>
+        <div>
+          <h1>HumanType</h1>
+          <p class="subtitle">Authentic Keystroke &amp; Edit-History Simulator</p>
+        </div>
+      </div>
+      <div class="badge-tag">
+        <span class="dot"></span> Eliminates AI Metadata &amp; Paste History
+      </div>
+    </header>
+
+    <!-- Context Explanation Banner -->
+    <div class="info-banner">
+      <span class="info-icon">💡</span>
+      <div class="info-content">
+        <strong>How it works:</strong> Retypes your document character-by-character into Google Docs or Word with natural human timing, thinking pauses, and self-correcting typos. Creates an authentic keystroke history with <strong>zero AI metadata</strong> and <strong>no bulk-paste events</strong>.
+      </div>
+    </div>
+
+    <!-- Main Workspace Grid -->
+    <div class="main-grid">
+      <!-- Left Column: Document Input -->
+      <section class="card input-card">
+        <div class="card-header">
+          <h2>1. Document Content</h2>
+          <div class="tab-group">
+            <button class="tab-btn active" id="tab-paste">Paste Text</button>
+            <button class="tab-btn" id="tab-file">Upload File</button>
+          </div>
+        </div>
+
+        <div class="tab-content" id="content-paste">
+          <textarea id="document-text" placeholder="Paste your dictated essay or document here..."></textarea>
+        </div>
+
+        <div class="tab-content hidden" id="content-file">
+          <div class="drop-zone" id="drop-zone">
+            <div class="upload-icon">📄</div>
+            <p class="drop-title">Drag &amp; drop your document here</p>
+            <p class="drop-subtitle">Supports <strong>.docx</strong>, <strong>.pdf</strong>, and <strong>.txt</strong></p>
+            <input type="file" id="file-input" accept=".docx,.pdf,.txt,.md" class="hidden-input">
+            <button class="btn btn-secondary" id="browse-btn">Browse Computer</button>
+            <div id="file-status" class="file-status-badge hidden"></div>
+          </div>
+        </div>
+
+        <!-- Document Metrics Footer -->
+        <div class="doc-metrics">
+          <div class="metric-item">
+            <span class="metric-label">Words</span>
+            <span class="metric-val" id="metric-words">0</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">Characters</span>
+            <span class="metric-val" id="metric-chars">0</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">Est. Typing Time</span>
+            <span class="metric-val highlight" id="metric-est-time">0 min</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Human Simulation Parameters -->
+      <section class="card settings-card">
+        <div class="card-header">
+          <h2>2. Human Typing Behavior</h2>
+        </div>
+
+        <div class="settings-body">
+          <!-- WPM Slider -->
+          <div class="setting-group">
+            <div class="setting-title-row">
+              <label for="wpm-slider">Typing Speed</label>
+              <span class="setting-value-badge" id="wpm-value">55 WPM</span>
+            </div>
+            <input type="range" id="wpm-slider" min="25" max="110" value="55" step="1">
+            <div class="preset-buttons">
+              <button class="preset-btn" data-wpm="40">Deliberate (40)</button>
+              <button class="preset-btn active" data-wpm="55">Natural (55)</button>
+              <button class="preset-btn" data-wpm="75">Fast (75)</button>
+              <button class="preset-btn" data-wpm="95">Turbo (95)</button>
+            </div>
+          </div>
+
+          <!-- Human Rhythm & Variance -->
+          <div class="setting-group">
+            <div class="setting-title-row">
+              <label for="variance-slider">Motor Rhythm Variance</label>
+              <span class="setting-value-badge" id="variance-value">Natural (35%)</span>
+            </div>
+            <input type="range" id="variance-slider" min="10" max="70" value="35" step="5">
+            <p class="setting-desc">Simulates muscle memory bursts on common syllables and natural finger travel delays.</p>
+          </div>
+
+          <!-- Typo & Self-Correction Rate -->
+          <div class="setting-group">
+            <div class="setting-title-row">
+              <label for="typo-slider">Typos &amp; Self-Correction</label>
+              <span class="setting-value-badge" id="typo-value">2.0%</span>
+            </div>
+            <input type="range" id="typo-slider" min="0" max="6" value="2" step="0.5">
+            <p class="setting-desc">Occasionally hits adjacent QWERTY keys, hesitates, hits Backspace, and retypes the correct character.</p>
+          </div>
+
+          <!-- Cognitive Pauses -->
+          <div class="setting-group toggle-row">
+            <div>
+              <label for="pauses-toggle">Cognitive Thinking Pauses</label>
+              <p class="setting-desc">Realistic hesitations at punctuation (. ! ?) and paragraph breaks.</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="pauses-toggle" checked>
+              <span class="slider-round"></span>
+            </label>
+          </div>
+
+          <!-- Countdown Delay -->
+          <div class="setting-group">
+            <div class="setting-title-row">
+              <label for="countdown-select">Switch Delay</label>
+              <span class="setting-hint">Time to focus Google Docs/Word</span>
+            </div>
+            <select id="countdown-select" class="styled-select">
+              <option value="3">3 seconds</option>
+              <option value="5" selected>5 seconds (recommended)</option>
+              <option value="10">10 seconds</option>
+              <option value="15">15 seconds</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Action Section -->
+        <div class="action-section">
+          <button class="btn btn-primary btn-large" id="start-btn">
+            <span class="btn-icon">▶</span> Start Human Typing
+          </button>
+          <div class="failsafe-note">
+            <span>🛡️</span> <strong>Emergency Stop:</strong> Move mouse cursor to top-left screen corner anytime.
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Live Telemetry Monitor (Shown while typing or paused) -->
+    <section class="card monitor-card hidden" id="monitor-card">
+      <div class="monitor-header">
+        <div class="monitor-title-wrap">
+          <span class="pulse-indicator" id="status-indicator"></span>
+          <h2 id="monitor-status-text">Typing in progress...</h2>
+        </div>
+        <div class="monitor-controls">
+          <button class="btn btn-warning" id="pause-btn">Pause</button>
+          <button class="btn btn-danger" id="cancel-btn">Abort / Stop</button>
+        </div>
+      </div>
+
+      <!-- Countdown Overlay -->
+      <div class="countdown-display hidden" id="countdown-box">
+        <div class="countdown-number" id="countdown-num">5</div>
+        <p class="countdown-sub">Click into your Google Doc or Word document now!</p>
+      </div>
+
+      <!-- Live Stats Display -->
+      <div class="progress-bar-container">
+        <div class="progress-bar-fill" id="progress-bar-fill" style="width: 0%;"></div>
+      </div>
+
+      <div class="monitor-stats-grid">
+        <div class="stat-card">
+          <span class="stat-num" id="stat-progress">0%</span>
+          <span class="stat-name">Progress</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-num" id="stat-words">0 / 0</span>
+          <span class="stat-name">Words Typed</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-num" id="stat-time-left">0s</span>
+          <span class="stat-name">Est. Time Remaining</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-num" id="stat-current-wpm">0</span>
+          <span class="stat-name">Live WPM</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-num" id="stat-typos">0</span>
+          <span class="stat-name">Typos Corrected</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Completion Modal / Toast -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
