@@ -71,7 +71,7 @@ def main():
 
     try:
         typer.type_text(text)
-        print("\n\n  ✓ Typing finished successfully!\n")
+        print("\n\n  Typing finished successfully!\n")
     except KeyboardInterrupt:
         print("\n\n  Aborted by user.")
 

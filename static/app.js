@@ -165,7 +165,7 @@ function handleFileUpload(file) {
   .then(data => {
     if (data.success) {
       documentText.value = data.text;
-      fileStatus.textContent = `✓ Loaded "${file.name}" (${data.word_count} words)`;
+      fileStatus.textContent = `Loaded "${file.name}" (${data.word_count} words)`;
       tabPaste.click();
       updateMetrics();
       showToast(`Loaded ${file.name} successfully!`);
@@ -279,9 +279,9 @@ function pollStatus() {
         updateProgressTelemetry(status);
 
         if (status.state === 'completed') {
-          monitorStatusText.textContent = '✓ Document finished typing successfully!';
+          monitorStatusText.textContent = 'Document finished typing successfully!';
           statusIndicator.className = 'pulse-indicator';
-          showToast('🎉 Document typing completed!');
+          showToast('Document typing completed successfully.');
         } else if (status.state === 'cancelled') {
           monitorStatusText.textContent = 'Typing cancelled / stopped.';
           statusIndicator.className = 'pulse-indicator cancelled';
