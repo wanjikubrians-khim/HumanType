@@ -1,8 +1,9 @@
 import os
 import sys
 import json
-import cgi
+import email
 import tempfile
+import threading
 import webbrowser
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse
@@ -85,27 +86,36 @@ class HumanTypeHandler(SimpleHTTPRequestHandler):
                     self._send_json({'success': False, 'error': 'Invalid content type'}, status=400)
                     return
 
-                form = cgi.FieldStorage(
-                    fp=self.rfile,
-                    headers=self.headers,
-                    environ={'REQUEST_METHOD': 'POST', 'CONTENT_TYPE': content_type}
-                )
+                length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(length)
 
-                file_item = form['file'] if 'file' in form else None
-                if file_item is None or not file_item.filename:
+                raw_email = f"Content-Type: {content_type}\r\n\r\n".encode('latin-1') + body
+                msg = email.message_from_bytes(raw_email)
+
+                filename = None
+                file_payload = None
+
+                for part in msg.walk():
+                    fn = part.get_filename()
+                    if fn:
+                        filename = fn
+                        file_payload = part.get_payload(decode=True)
+                        break
+
+                if not filename or file_payload is None:
                     self._send_json({'success': False, 'error': 'No file uploaded'}, status=400)
                     return
 
-                ext = os.path.splitext(file_item.filename)[1].lower()
+                ext = os.path.splitext(filename)[1].lower()
                 with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
-                    tmp.write(file_item.file.read())
+                    tmp.write(file_payload)
                     tmp_path = tmp.name
 
                 try:
                     extracted_text = parse_document(tmp_path)
                     self._send_json({
                         'success': True,
-                        'filename': file_item.filename,
+                        'filename': filename,
                         'text': extracted_text,
                         'word_count': len(extracted_text.split()),
                         'char_count': len(extracted_text)
@@ -130,7 +140,7 @@ class HumanTypeHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, format, *args):
-        # Silence standard HTTP access logging to keep terminal tidy
+        # Silence standard HTTP access logging to keep terminal clean
         pass
 
 
@@ -152,10 +162,14 @@ def run_server(port: int = PORT, auto_open: bool = True):
     print(f"=======================================================\n")
 
     if auto_open:
-        try:
-            webbrowser.open(url)
-        except Exception:
-            pass
+        def _open():
+            import time
+            time.sleep(0.5)
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
+        threading.Thread(target=_open, daemon=True).start()
 
     try:
         httpd.serve_forever()

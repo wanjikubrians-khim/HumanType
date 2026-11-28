@@ -1,6 +1,7 @@
 import sys
 import time
 import os
+import threading
 
 class BaseKeyboard:
     def type_char(self, char: str):
@@ -14,41 +15,70 @@ class BaseKeyboard:
 
 
 class X11Keyboard(BaseKeyboard):
-    """Native X11 virtual keyboard using libX11 and libXtst (zero external Python deps)."""
+    """Native X11 virtual keyboard using libX11 and libXtst with strict 64-bit typing."""
 
     def __init__(self):
         import ctypes
+        from ctypes import c_void_p, c_ulong, c_ubyte, c_uint, c_int, c_char_p, POINTER, byref
+
         self.ctypes = ctypes
+        self.byref = byref
+        self.c_ulong = c_ulong
+        self.c_int = c_int
+        self.c_uint = c_uint
+        self._lock = threading.Lock()
+
         self.x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
         self.xtst = ctypes.cdll.LoadLibrary("libXtst.so.6")
 
-        # Function signatures
-        self.x11.XOpenDisplay.restype = ctypes.c_void_p
-        self.x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        # 1. Initialize multi-threading support in Xlib
+        self.x11.XInitThreads.restype = c_int
+        self.x11.XInitThreads.argtypes = []
+        try:
+            self.x11.XInitThreads()
+        except Exception:
+            pass
 
-        self.x11.XCloseDisplay.restype = ctypes.c_int
-        self.x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        # 2. Strict function signatures for 64-bit safety
+        self.x11.XOpenDisplay.restype = c_void_p
+        self.x11.XOpenDisplay.argtypes = [c_char_p]
 
-        self.x11.XFlush.restype = ctypes.c_int
-        self.x11.XFlush.argtypes = [ctypes.c_void_p]
+        self.x11.XCloseDisplay.restype = c_int
+        self.x11.XCloseDisplay.argtypes = [c_void_p]
 
-        self.x11.XStringToKeysym.restype = ctypes.c_ulong
-        self.x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
+        self.x11.XFlush.restype = c_int
+        self.x11.XFlush.argtypes = [c_void_p]
 
-        self.x11.XKeysymToKeycode.restype = ctypes.c_ubyte
-        self.x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        self.x11.XStringToKeysym.restype = c_ulong
+        self.x11.XStringToKeysym.argtypes = [c_char_p]
 
-        self.xtst.XTestFakeKeyEvent.restype = ctypes.c_int
-        self.xtst.XTestFakeKeyEvent.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_uint,  # keycode
-            ctypes.c_int,   # is_press (True=1, False=0)
-            ctypes.c_ulong  # delay
+        self.x11.XKeysymToKeycode.restype = c_ubyte
+        self.x11.XKeysymToKeycode.argtypes = [c_void_p, c_ulong]
+
+        self.x11.XDefaultRootWindow.restype = c_ulong
+        self.x11.XDefaultRootWindow.argtypes = [c_void_p]
+
+        # XQueryPointer MUST have exact 64-bit pointers to prevent SIGSEGV
+        self.x11.XQueryPointer.restype = c_int
+        self.x11.XQueryPointer.argtypes = [
+            c_void_p,          # Display*
+            c_ulong,           # Window
+            POINTER(c_ulong),  # root_return
+            POINTER(c_ulong),  # child_return
+            POINTER(c_int),    # root_x_return
+            POINTER(c_int),    # root_y_return
+            POINTER(c_int),    # win_x_return
+            POINTER(c_int),    # win_y_return
+            POINTER(c_uint)    # mask_return
         ]
 
-        # Mouse pointer for fail-safe
-        self.x11.XDefaultRootWindow.restype = ctypes.c_ulong
-        self.x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        self.xtst.XTestFakeKeyEvent.restype = c_int
+        self.xtst.XTestFakeKeyEvent.argtypes = [
+            c_void_p,  # Display*
+            c_uint,    # keycode
+            c_int,     # is_press (True=1, False=0)
+            c_ulong    # delay
+        ]
 
         self.display = self.x11.XOpenDisplay(None)
         if not self.display:
@@ -65,10 +95,9 @@ class X11Keyboard(BaseKeyboard):
         self.tab_keycode = self._get_keycode(b"Tab")
         self.space_keycode = self._get_keycode(b"space")
 
-        # Map base ascii to keycodes
         self.char_map = {}
 
-        # Lowercase letters
+        # Lowercase letters & uppercase
         for c in range(ord('a'), ord('z') + 1):
             ch = chr(c)
             kc = self._get_keycode(ch.encode('ascii'))
@@ -122,8 +151,11 @@ class X11Keyboard(BaseKeyboard):
         return self.x11.XKeysymToKeycode(self.display, sym)
 
     def _key_event(self, keycode: int, is_press: bool):
-        self.xtst.XTestFakeKeyEvent(self.display, keycode, 1 if is_press else 0, 0)
-        self.x11.XFlush(self.display)
+        with self._lock:
+            if not self.display:
+                return
+            self.xtst.XTestFakeKeyEvent(self.display, keycode, 1 if is_press else 0, 0)
+            self.x11.XFlush(self.display)
 
     def type_char(self, char: str):
         # Normalize unicode variants
@@ -134,7 +166,6 @@ class X11Keyboard(BaseKeyboard):
         elif char in ('\u2014', '\u2013'):
             char = '-'
         elif char == '\u2026':
-            # Ellipsis
             for _ in range(3):
                 self.type_char('.')
             return
@@ -142,7 +173,6 @@ class X11Keyboard(BaseKeyboard):
             char = ' '
 
         if char not in self.char_map:
-            # Fallback for unrecognized characters: skip or try lowercase
             if char.lower() in self.char_map:
                 char = char.lower()
             else:
@@ -170,29 +200,42 @@ class X11Keyboard(BaseKeyboard):
         self._key_event(self.backspace_keycode, False)
 
     def check_failsafe(self) -> bool:
-        """Check if mouse pointer is in top-left corner (0,0) or (<= 5, <= 5) for emergency stop."""
-        c = self.ctypes
-        root_ret = c.c_ulong()
-        child_ret = c.c_ulong()
-        root_x = c.c_int()
-        root_y = c.c_int()
-        win_x = c.c_int()
-        win_y = c.c_int()
-        mask = c.c_uint()
+        """Safely check if mouse pointer is in top-left corner (0,0) or (<= 5, <= 5) for emergency stop."""
+        try:
+            with self._lock:
+                if not self.display:
+                    return False
 
-        self.x11.XQueryPointer(
-            self.display, self.root_window,
-            c.byref(root_ret), c.byref(child_ret),
-            c.byref(root_x), c.byref(root_y),
-            c.byref(win_x), c.byref(win_y),
-            c.byref(mask)
-        )
-        return root_x.value <= 5 and root_y.value <= 5
+                root_ret = self.c_ulong()
+                child_ret = self.c_ulong()
+                root_x = self.c_int()
+                root_y = self.c_int()
+                win_x = self.c_int()
+                win_y = self.c_int()
+                mask = self.c_uint()
+
+                res = self.x11.XQueryPointer(
+                    self.display, self.root_window,
+                    self.byref(root_ret), self.byref(child_ret),
+                    self.byref(root_x), self.byref(root_y),
+                    self.byref(win_x), self.byref(win_y),
+                    self.byref(mask)
+                )
+
+                if res:
+                    return root_x.value <= 5 and root_y.value <= 5
+                return False
+        except Exception:
+            return False
 
     def close(self):
-        if self.display:
-            self.x11.XCloseDisplay(self.display)
-            self.display = None
+        with self._lock:
+            if self.display:
+                try:
+                    self.x11.XCloseDisplay(self.display)
+                except Exception:
+                    pass
+                self.display = None
 
 
 class FallbackKeyboard(BaseKeyboard):
