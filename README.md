@@ -22,23 +22,48 @@ When you dictate an essay to an AI (such as Google Gemini) or export an AI-assis
 
 ---
 
+## Operating System Support
+
+HumanType runs natively across all major desktop operating systems:
+
+| Operating System | Requirements | Launch Command |
+| :--- | :--- | :--- |
+| **Linux (Ubuntu/Debian/Fedora)** | Zero external dependencies (native X11) | `./run.sh` or `python3 app.py` |
+| **Windows 10 / 11** | Zero external dependencies (native SendInput API) | Double-click `run.bat` or `python app.py` |
+| **macOS (Intel / Apple Silicon)** | Requires `pynput` (`pip3 install pynput`) | `./run.sh` or `python3 app.py` |
+
+### Pre-built Executable Downloads
+For users who do not have Python installed, pre-compiled standalone executables for Windows (`.exe`), macOS, and Linux are automatically built and available under the **Releases** section of this repository.
+
+---
+
 ## Quick Start (Interactive Web App)
 
-The application has **zero external dependencies** on Linux/X11 and runs directly with Python 3:
+### 1. Launch the Application
 
-```bash
-# 1. Launch the app
-./run.sh
-# or:
-python3 app.py
-```
+* **Linux / macOS**:
+  ```bash
+  ./run.sh
+  ```
+* **Windows**:
+  Double-click **`run.bat`** (or execute `python app.py` in Command Prompt / PowerShell).
 
-2. Open your browser to **`http://127.0.0.1:8765`**.
-3. **Paste** your dictated text or **drag and drop** your `.docx`, `.pdf`, or `.txt` file.
-4. Adjust your desired typing speed (WPM), typo rate, and pause settings.
-5. Click **"Start Human Typing"**.
-6. A countdown will trigger (e.g., 5 seconds) — **switch focus to your blank Google Doc / Word document**.
-7. Relax while HumanType naturally types out your entire document.
+### 2. Usage Instructions
+1. Open your browser to **`http://127.0.0.1:8765`**.
+2. **Paste** your dictated text or **drag and drop** your `.docx`, `.pdf`, or `.txt` file.
+3. Adjust your desired typing speed (WPM), typo rate, and pause settings.
+4. Click **"Start Human Typing"**.
+5. A countdown will trigger (e.g., 5 seconds) — **switch focus to your blank Google Doc / Word document**.
+6. Relax while HumanType naturally types out your entire document.
+
+---
+
+## macOS Note: Accessibility Permissions
+
+On macOS, operating systems require explicit permission for any application to simulate keystrokes:
+1. Open **System Settings**.
+2. Navigate to **Privacy & Security** -> **Accessibility**.
+3. Enable your terminal application (e.g., Terminal, iTerm2, or VS Code) or the `HumanType` binary.
 
 ---
 

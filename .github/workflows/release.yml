@@ -1,0 +1,97 @@
+name: Build Cross-Platform Releases
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: HumanType-windows.exe
+            asset_path: dist/HumanType-windows.exe
+            pyinstaller_cmd: pyinstaller --noconfirm --onefile --windowed --add-data "static;static" --name "HumanType-windows" app.py
+
+          - os: macos-latest
+            artifact_name: HumanType-macos
+            asset_path: dist/HumanType-macos
+            pyinstaller_cmd: pyinstaller --noconfirm --onefile --add-data "static:static" --name "HumanType-macos" app.py
+
+          - os: ubuntu-latest
+            artifact_name: HumanType-linux
+            asset_path: dist/HumanType-linux
+            pyinstaller_cmd: pyinstaller --noconfirm --onefile --add-data "static:static" --name "HumanType-linux" app.py
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build executable with PyInstaller
+        run: ${{ matrix.pyinstaller_cmd }}
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.asset_path }}
+
+  publish-release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download Windows executable
+        uses: actions/download-artifact@v4
+        with:
+          name: HumanType-windows.exe
+          path: release/
+
+      - name: Download macOS binary
+        uses: actions/download-artifact@v4
+        with:
+          name: HumanType-macos
+          path: release/
+
+      - name: Download Linux binary
+        uses: actions/download-artifact@v4
+        with:
+          name: HumanType-linux
+          path: release/
+
+      - name: Make Unix binaries executable
+        run: |
+          chmod +x release/HumanType-linux
+          chmod +x release/HumanType-macos
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          name: Release ${{ github.ref_name }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false

@@ -31,7 +31,7 @@ class X11Keyboard(BaseKeyboard):
         self.x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
         self.xtst = ctypes.cdll.LoadLibrary("libXtst.so.6")
 
-        # 1. Initialize multi-threading support in Xlib
+        # Initialize multi-threading support in Xlib
         self.x11.XInitThreads.restype = c_int
         self.x11.XInitThreads.argtypes = []
         try:
@@ -39,7 +39,7 @@ class X11Keyboard(BaseKeyboard):
         except Exception:
             pass
 
-        # 2. Strict function signatures for 64-bit safety
+        # Strict function signatures for 64-bit safety
         self.x11.XOpenDisplay.restype = c_void_p
         self.x11.XOpenDisplay.argtypes = [c_char_p]
 
@@ -58,7 +58,7 @@ class X11Keyboard(BaseKeyboard):
         self.x11.XDefaultRootWindow.restype = c_ulong
         self.x11.XDefaultRootWindow.argtypes = [c_void_p]
 
-        # XQueryPointer MUST have exact 64-bit pointers to prevent SIGSEGV
+        # XQueryPointer must have exact 64-bit pointers to prevent SIGSEGV
         self.x11.XQueryPointer.restype = c_int
         self.x11.XQueryPointer.argtypes = [
             c_void_p,          # Display*
@@ -238,6 +238,185 @@ class X11Keyboard(BaseKeyboard):
                 self.display = None
 
 
+class WindowsKeyboard(BaseKeyboard):
+    """Native Windows virtual keyboard using user32 SendInput (zero external dependencies)."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import Structure, Union, c_ulong, c_ushort, c_short, c_long, byref, sizeof, POINTER
+
+        self.ctypes = ctypes
+        self.user32 = ctypes.windll.user32
+
+        class KEYBDINPUT(Structure):
+            _fields_ = [
+                ("wVk", c_ushort),
+                ("wScan", c_ushort),
+                ("dwFlags", c_ulong),
+                ("time", c_ulong),
+                ("dwExtraInfo", POINTER(c_ulong))
+            ]
+
+        class HARDWAREINPUT(Structure):
+            _fields_ = [
+                ("uMsg", c_ulong),
+                ("wParamL", c_ushort),
+                ("wParamH", c_ushort)
+            ]
+
+        class MOUSEINPUT(Structure):
+            _fields_ = [
+                ("dx", c_long),
+                ("dy", c_long),
+                ("mouseData", c_ulong),
+                ("dwFlags", c_ulong),
+                ("time", c_ulong),
+                ("dwExtraInfo", POINTER(c_ulong))
+            ]
+
+        class INPUT_I(Union):
+            _fields_ = [
+                ("ki", KEYBDINPUT),
+                ("mi", MOUSEINPUT),
+                ("hi", HARDWAREINPUT)
+            ]
+
+        class INPUT(Structure):
+            _fields_ = [
+                ("type", c_ulong),
+                ("ii", INPUT_I)
+            ]
+
+        class POINT(Structure):
+            _fields_ = [
+                ("x", c_long),
+                ("y", c_long)
+            ]
+
+        self.INPUT = INPUT
+        self.POINT = POINT
+        self.INPUT_KEYBOARD = 1
+        self.KEYEVENTF_KEYUP = 0x0002
+        self.KEYEVENTF_UNICODE = 0x0004
+        self.VK_BACK = 0x08
+        self.VK_RETURN = 0x0D
+        self.VK_TAB = 0x09
+
+    def _send_input(self, inp):
+        self.user32.SendInput(1, self.ctypes.byref(inp), self.ctypes.sizeof(inp))
+
+    def _send_vk(self, vk_code: int):
+        down = self.INPUT(type=self.INPUT_KEYBOARD)
+        down.ii.ki.wVk = vk_code
+        down.ii.ki.wScan = 0
+        down.ii.ki.dwFlags = 0
+        self._send_input(down)
+        time.sleep(0.015)
+
+        up = self.INPUT(type=self.INPUT_KEYBOARD)
+        up.ii.ki.wVk = vk_code
+        up.ii.ki.wScan = 0
+        up.ii.ki.dwFlags = self.KEYEVENTF_KEYUP
+        self._send_input(up)
+
+    def type_char(self, char: str):
+        # Normalize unicode variants
+        if char in ('\u201c', '\u201d'):
+            char = '"'
+        elif char in ('\u2018', '\u2019'):
+            char = "'"
+        elif char in ('\u2014', '\u2013'):
+            char = '-'
+        elif char == '\u2026':
+            for _ in range(3):
+                self.type_char('.')
+            return
+        elif char == '\u00a0':
+            char = ' '
+
+        if char in ('\n', '\r'):
+            self._send_vk(self.VK_RETURN)
+            return
+        elif char == '\t':
+            self._send_vk(self.VK_TAB)
+            return
+
+        scan = ord(char)
+        down = self.INPUT(type=self.INPUT_KEYBOARD)
+        down.ii.ki.wVk = 0
+        down.ii.ki.wScan = scan
+        down.ii.ki.dwFlags = self.KEYEVENTF_UNICODE
+        self._send_input(down)
+        time.sleep(0.015)
+
+        up = self.INPUT(type=self.INPUT_KEYBOARD)
+        up.ii.ki.wVk = 0
+        up.ii.ki.wScan = scan
+        up.ii.ki.dwFlags = self.KEYEVENTF_UNICODE | self.KEYEVENTF_KEYUP
+        self._send_input(up)
+
+    def type_backspace(self):
+        self._send_vk(self.VK_BACK)
+
+    def check_failsafe(self) -> bool:
+        try:
+            pt = self.POINT()
+            if self.user32.GetCursorPos(self.ctypes.byref(pt)):
+                return pt.x <= 5 and pt.y <= 5
+            return False
+        except Exception:
+            return False
+
+
+class MacOSKeyboard(BaseKeyboard):
+    """macOS virtual keyboard using pynput with Accessibility guidance."""
+
+    def __init__(self):
+        try:
+            from pynput.keyboard import Controller, Key
+            import pynput.mouse
+            self._controller = Controller()
+            self._mouse = pynput.mouse.Controller()
+            self._key = Key
+        except ImportError:
+            raise RuntimeError(
+                "On macOS, please install pynput: pip3 install pynput\n"
+                "Also make sure your Terminal/IDE has Accessibility permissions in:\n"
+                "System Settings -> Privacy & Security -> Accessibility"
+            )
+
+    def type_char(self, char: str):
+        if char in ('\u201c', '\u201d'):
+            char = '"'
+        elif char in ('\u2018', '\u2019'):
+            char = "'"
+        elif char in ('\u2014', '\u2013'):
+            char = '-'
+        elif char == '\u2026':
+            for _ in range(3):
+                self.type_char('.')
+            return
+        elif char == '\u00a0':
+            char = ' '
+
+        if char == '\n':
+            self._controller.tap(self._key.enter)
+        elif char == '\t':
+            self._controller.tap(self._key.tab)
+        else:
+            self._controller.type(char)
+
+    def type_backspace(self):
+        self._controller.tap(self._key.backspace)
+
+    def check_failsafe(self) -> bool:
+        try:
+            x, y = self._mouse.position
+            return x <= 5 and y <= 5
+        except Exception:
+            return False
+
+
 class FallbackKeyboard(BaseKeyboard):
     """Fallback keyboard using pynput or pyautogui if available."""
     def __init__(self):
@@ -252,7 +431,7 @@ class FallbackKeyboard(BaseKeyboard):
                 self._pyautogui = pyautogui
                 self._type = "pyautogui"
             except ImportError:
-                raise RuntimeError("No compatible keyboard backend found.")
+                raise RuntimeError("No compatible keyboard backend found. Please install pynput: pip install pynput")
 
     def type_char(self, char: str):
         if self._type == "pynput":
@@ -274,10 +453,25 @@ class FallbackKeyboard(BaseKeyboard):
 
 def get_keyboard_backend() -> BaseKeyboard:
     """Return the most appropriate keyboard backend for the current platform."""
-    if os.environ.get("DISPLAY"):
+    platform = sys.platform
+
+    if platform == "win32":
         try:
-            return X11Keyboard()
+            return WindowsKeyboard()
         except Exception as e:
-            print(f"[Keyboard] Native X11 initialization failed: {e}. Falling back...")
-    
+            print(f"[Keyboard] Native Windows backend failed: {e}. Trying fallback...")
+
+    elif platform == "darwin":
+        try:
+            return MacOSKeyboard()
+        except Exception as e:
+            print(f"[Keyboard] macOS backend failed: {e}. Trying fallback...")
+
+    elif platform.startswith("linux"):
+        if os.environ.get("DISPLAY"):
+            try:
+                return X11Keyboard()
+            except Exception as e:
+                print(f"[Keyboard] Native X11 failed: {e}. Trying fallback...")
+
     return FallbackKeyboard()
